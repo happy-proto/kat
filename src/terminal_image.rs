@@ -257,14 +257,7 @@ pub(crate) fn render_inline_image(
     stdout_is_terminal: bool,
     options: ImageRenderOptions,
 ) -> Result<TerminalImageOutput> {
-    render_image(
-        path,
-        bytes,
-        stdout_is_terminal,
-        options,
-        None,
-        &mut Vec::new(),
-    )
+    render_image(path, bytes, stdout_is_terminal, options, None, None)
 }
 
 // A stable image id lets the browser remove its placement on selection changes
@@ -284,7 +277,7 @@ pub(crate) fn render_browser_image(
         true,
         options,
         Some(BROWSER_IMAGE_ID),
-        pending_input,
+        Some(pending_input),
     )
 }
 
@@ -294,7 +287,7 @@ fn render_image(
     stdout_is_terminal: bool,
     options: ImageRenderOptions,
     image_id: Option<u32>,
-    pending_input: &mut Vec<u8>,
+    pending_input: Option<&mut Vec<u8>>,
 ) -> Result<TerminalImageOutput> {
     let name = path
         .file_name()
@@ -337,7 +330,7 @@ pub(crate) fn debug_image_json(
     stdout_is_terminal: bool,
     options: ImageRenderOptions,
 ) -> Result<String> {
-    let analysis = analyze_image(path, bytes, stdout_is_terminal, options, &mut Vec::new())?;
+    let analysis = analyze_image(path, bytes, stdout_is_terminal, options, None)?;
     Ok(serde_json::to_string_pretty(&analysis.snapshot())?)
 }
 
@@ -366,21 +359,17 @@ impl ImageProtocol {
     }
 }
 
-fn select_image_protocol(
-    stdout_is_terminal: bool,
-    pending_input: &mut Vec<u8>,
-) -> Result<Option<ImageProtocol>> {
+fn select_image_protocol(pending_input: Option<&mut Vec<u8>>) -> Result<Option<ImageProtocol>> {
     if let Some(protocol) = forced_image_protocol()? {
         return Ok(protocol);
     }
 
-    let caps = if stdout_is_terminal {
-        terminal_image_probe::detect(pending_input)
-    } else {
-        terminal_image_probe::ImageCapabilities::default()
-    };
-
-    Ok(if caps.iterm2 {
+    // Only the browser owns the input stream and can deliver keys read during a probe.
+    let direct = pending_input.is_none();
+    let caps = pending_input
+        .map(terminal_image_probe::detect)
+        .unwrap_or_default();
+    let protocol = if caps.iterm2 {
         Some(ImageProtocol::Iterm2)
     } else if caps.kitty {
         Some(ImageProtocol::Kitty)
@@ -388,11 +377,14 @@ fn select_image_protocol(
         Some(ImageProtocol::Sixel)
     } else if iterm2_environment_hint() {
         Some(ImageProtocol::Iterm2)
-    } else if sixel_environment_hint() {
+    } else if direct && kitty_environment_hint() {
+        Some(ImageProtocol::Kitty)
+    } else if sixel_environment_hint(direct) {
         Some(ImageProtocol::Sixel)
     } else {
         None
-    })
+    };
+    Ok(protocol)
 }
 
 fn forced_image_protocol() -> Result<Option<Option<ImageProtocol>>> {
@@ -411,10 +403,27 @@ fn forced_image_protocol() -> Result<Option<Option<ImageProtocol>>> {
     Ok(protocol)
 }
 
-fn sixel_environment_hint() -> bool {
-    std::env::var("TERM").is_ok_and(|term| term.split('-').any(|part| part == "sixel"))
-        || (cfg!(windows)
-            && std::env::var("TERM_PROGRAM").is_ok_and(|name| name.eq_ignore_ascii_case("mintty")))
+fn kitty_environment_hint() -> bool {
+    std::env::var_os("KITTY_WINDOW_ID").is_some()
+        || std::env::var_os("KONSOLE_VERSION").is_some()
+        || std::env::var("TERM").is_ok_and(|term| term.split('-').any(|part| part == "kitty"))
+        || std::env::var("TERM_PROGRAM").is_ok_and(|name| {
+            matches!(
+                name.to_ascii_lowercase().as_str(),
+                "kitty" | "ghostty" | "rex"
+            )
+        })
+}
+
+fn sixel_environment_hint(direct: bool) -> bool {
+    std::env::var("TERM").is_ok_and(|term| {
+        term.split('-')
+            .any(|part| part == "sixel" || (direct && part == "foot"))
+    }) || std::env::var("TERM_PROGRAM").is_ok_and(|name| match name.to_ascii_lowercase().as_str() {
+        "foot" | "mlterm" => direct,
+        "mintty" => direct || cfg!(windows),
+        _ => false,
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -498,7 +507,7 @@ fn analyze_image(
     bytes: &[u8],
     stdout_is_terminal: bool,
     options: ImageRenderOptions,
-    pending_input: &mut Vec<u8>,
+    pending_input: Option<&mut Vec<u8>>,
 ) -> Result<ImageAnalysis> {
     let format =
         detect_image_format(path, bytes).expect("caller should only pass known image formats");
@@ -516,7 +525,7 @@ fn analyze_image(
         display_height: display_height as usize,
         orientation: decoded.orientation,
         cell_size,
-        protocol: select_image_protocol(stdout_is_terminal, pending_input)?,
+        protocol: select_image_protocol(pending_input)?,
         stdout_is_terminal,
         options,
         decoded: decoded.image,

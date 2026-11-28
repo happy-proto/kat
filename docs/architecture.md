@@ -89,7 +89,7 @@
    - `browser` 负责目录列表、选中项与两栏界面；TTY 下无路径参数时从当前目录开始，管道输入仍交给 stdin 阅读。目录浏览与全文阅读共用一份 `TerminalSession` 和持久的 `InputParser`，切换视图不重复进入 alternate screen、不丢弃同批按键。全文阅读复用 `PagerView` 的滚动、搜索、源码锚点与刷新；预览使用同一 `ViewerDocument` 和 layout 生成的 display rows，以右栏宽度布局后逐行定位绘制，不截取 ANSI。终端颜色在浏览会话开始时探测一次。自动预览限制读取量，特殊文件不读，完整读取由 `l` / 右方向键显式触发；图片复用 terminal image 链路并受预览区域宽高约束，Kitty 图片使用独立 id 在切换与退出时清理。
    - CLI 使用 `--stdin` 显式选择标准输入并跳过目录浏览，该参数与路径互斥；无路径的管道输入仍自动读取 stdin。位置参数始终表示真实路径，`-` 没有特殊输入语义。
    - OSC 8 超链接按“分析 / 视觉层保留 URI 语义，`render_ops` 生成终端无关 link state，terminal 编码层最终输出控制序列”的方式接入；纯文本透传和 debug 输出不注入超链接。
-   - 图片文件输入是独立的 terminal image 短路路径：`kat image.png` 这类用法不进入语法高亮链路，也不进入 pager，而是按 iTerm2 inline image、Kitty graphics 或 Sixel 这类终端图片协议直接输出。Unix 上三种图片协议共用同一轮主动探测，Primary DA 同时报告 Sixel 能力和结束探测，结果在进程内复用；浏览器把查询期间读到的按键交回原有的输入解析器。SVG 会先通过现成 SVG renderer 栅格化成 bitmap，再复用同一条 terminal image 输出链路。图片默认按当前终端宽度和约 80% 终端高度等比缩放；显式尺寸、透明背景合成和 EXIF orientation 处理都由 CLI 图片参数传入 terminal image 层处理。stdout 不是 TTY 或终端图片协议不可用时，图片路径会退化为可读的图片信息输出；`--debug-image` 提供图片检测、目标尺寸和协议选择的稳定 JSON 出口。
+   - 图片文件输入是独立的 terminal image 短路路径：`kat image.png` 这类用法不进入语法高亮链路，也不进入 pager，而是按 iTerm2 inline image、Kitty graphics 或 Sixel 这类终端图片协议直接输出。直接打开图片时根据环境提示选择协议，并把终端输入留给父 shell。Unix 上目录浏览器在首次预览图片时主动探测三种协议，Primary DA 同时报告 Sixel 能力和结束探测，结果在进程内复用。浏览器把查询期间读到的按键交回原有的输入解析器。SVG 会先通过现成 SVG renderer 栅格化成 bitmap，再复用同一条 terminal image 输出链路。图片默认按当前终端宽度和约 80% 终端高度等比缩放；显式尺寸、透明背景合成和 EXIF orientation 处理都由 CLI 图片参数传入 terminal image 层处理。stdout 不是 TTY 或终端图片协议不可用时，图片路径会退化为可读的图片信息输出；`--debug-image` 提供图片检测、目标尺寸和协议选择的稳定 JSON 出口。
 
 ### 视觉与终端约定
 
