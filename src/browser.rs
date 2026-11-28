@@ -56,7 +56,11 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
             }
             size = new_size;
         }
-        let events = terminal.read_events(&mut parser)?;
+        let events = if browser.pending_input.is_empty() {
+            terminal.read_events(&mut parser)?
+        } else {
+            parser.parse_as_vec(&std::mem::take(&mut browser.pending_input), true)
+        };
         if let Some(reader) = reader.as_mut()
             && reader.view.expire_message()
         {
@@ -254,6 +258,7 @@ struct Browser {
     top: usize,
     preview: Preview,
     preview_loaded: bool,
+    pending_input: Vec<u8>,
     message: Option<String>,
     theme: BrowserTheme,
     preferred_list_width: usize,
@@ -274,6 +279,7 @@ impl Browser {
             top: 0,
             preview: Preview::Empty,
             preview_loaded: false,
+            pending_input: Vec::new(),
             message: None,
             theme,
             preferred_list_width,
@@ -638,7 +644,7 @@ impl Browser {
     }
 
     fn render_image(
-        &self,
+        &mut self,
         stdout: &mut impl Write,
         cols: usize,
         rows: usize,
@@ -656,7 +662,12 @@ impl Browser {
             image_options.fit = terminal_image::ImageFit::Contain;
             image_options.terminal_columns = Some(cols);
             image_options.terminal_rows = Some(rows);
-            match terminal_image::render_browser_image(path, bytes.clone(), image_options) {
+            match terminal_image::render_browser_image(
+                path,
+                bytes.clone(),
+                image_options,
+                &mut self.pending_input,
+            ) {
                 Ok(image) if image.contains_terminal_image => {
                     write!(
                         stdout,

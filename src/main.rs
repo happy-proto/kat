@@ -21,6 +21,7 @@ mod browser;
 mod pager;
 mod shell_integration;
 mod terminal_image;
+mod terminal_image_probe;
 mod ui_theme;
 
 shadow!(build);

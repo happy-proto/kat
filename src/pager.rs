@@ -957,14 +957,14 @@ impl Drop for TerminalSession {
 }
 
 #[cfg(unix)]
-struct RawTerminalMode {
+pub(crate) struct RawTerminalMode {
     fd: std::os::fd::RawFd,
     original: termios::Termios,
 }
 
 #[cfg(unix)]
 impl RawTerminalMode {
-    fn enable() -> Result<Self> {
+    pub(crate) fn enable() -> Result<Self> {
         use std::os::fd::AsRawFd;
 
         let stdin = io::stdin();
@@ -987,11 +987,11 @@ impl Drop for RawTerminalMode {
 }
 
 #[cfg(not(unix))]
-struct RawTerminalMode;
+pub(crate) struct RawTerminalMode;
 
 #[cfg(not(unix))]
 impl RawTerminalMode {
-    fn enable() -> Result<Self> {
+    pub(crate) fn enable() -> Result<Self> {
         Ok(Self)
     }
 }
