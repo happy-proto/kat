@@ -784,6 +784,64 @@ fn browser_images_fall_back_to_information_and_return_from_fullscreen() -> TestR
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn direct_image_leaves_typeahead_for_the_shell() -> TestResult {
+    let fixture = BrowserFixture::new("image-typeahead");
+    fixture.write(
+        "pixel.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>"#,
+    );
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args([
+        "-c",
+        r#"
+            printf 'starting kat\n'
+            "$1" pixel.svg || exit $?
+            printf '\nback in shell\n'
+            IFS= read -r key
+            printf 'shell received <%s>\n' "$key"
+        "#,
+        "image-typeahead",
+        env!("CARGO_BIN_EXE_kat"),
+    ]);
+    let mut session = KatPtySession::spawn_command(
+        command,
+        80,
+        12,
+        &[
+            ("TERM_PROGRAM", "rex"),
+            ("KAT_IMAGE_PROTOCOL", "auto"),
+            ("KAT_DISABLE_TERMINAL_QUERIES", "0"),
+        ],
+        Some(&fixture.0),
+    )?;
+    session.wait_for_screen(80, 12, |frame| frame.screen_text().contains("starting kat"))?;
+    session.write_input(b"k")?;
+    let frame = session.wait_for_screen(80, 12, |frame| {
+        contains_bytes(&frame.raw_output, b"\x1b[c")
+            || frame.screen_text().contains("back in shell")
+    })?;
+    if contains_bytes(&frame.raw_output, b"\x1b[c") {
+        session.write_input(b"\x1b_Gi=314159;OK\x1b\\\x1b[?62;1c")?;
+    }
+    session.wait_for_screen(80, 12, |frame| {
+        frame.screen_text().contains("back in shell")
+    })?;
+    session.write_input(b"\n")?;
+    let frame = session.wait_for_screen(80, 12, |frame| {
+        frame.screen_text().contains("shell received <")
+    })?;
+    assert!(
+        frame.screen_text().contains("shell received <k>"),
+        "{}",
+        frame.screen_text()
+    );
+    assert!(contains_bytes(&frame.raw_output, b"\x1b_Ga=T,"));
+    session.wait_success()?;
+    Ok(())
+}
+
 #[test]
 fn browser_kitty_images_are_positioned_in_the_preview_and_cleaned_up() -> TestResult {
     let fixture = BrowserFixture::new("kitty");
