@@ -364,11 +364,11 @@ fn select_image_protocol(pending_input: Option<&mut Vec<u8>>) -> Result<Option<I
         return Ok(protocol);
     }
 
-    // Only the browser owns the input stream and can deliver keys read during a probe.
     let direct = pending_input.is_none();
-    let caps = pending_input
-        .map(terminal_image_probe::detect)
-        .unwrap_or_default();
+    // The browser can replay keys read during the probe. A one-shot command
+    // discards them because it cannot portably return them to the parent shell.
+    let mut discarded_input = Vec::new();
+    let caps = terminal_image_probe::detect(pending_input.unwrap_or(&mut discarded_input));
     let protocol = if caps.iterm2 {
         Some(ImageProtocol::Iterm2)
     } else if caps.kitty {
