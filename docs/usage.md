@@ -63,7 +63,10 @@ kat path/to/file
 kat path/to/image.png
 ```
 
-当前会自动选择 iTerm2 inline image、Kitty graphics 或 Sixel。直接打开图片和运行 `--debug-image` 时，kat 根据终端环境提示选择协议，Rex 会选用 Kitty Graphics。macOS 和 Linux 上，目录浏览器会在首次预览图片时主动探测，终端应答优先。`KAT_DISABLE_TERMINAL_QUERIES=1` 会跳过查询。必要时可用 `KAT_IMAGE_PROTOCOL=iterm2|kitty|sixel|auto|none` 覆盖，Windows 上可显式指定任一协议。
+kat 会自动选择 iTerm2 inline image、Kitty Graphics 或 Sixel。在 macOS 和 Linux 的终端里，直接打开图片、运行 `--debug-image` 或首次在目录中预览图片时，kat 会主动探测，优先使用终端应答，必要时参考环境提示。这样即使 SSH 没有传递 `TERM_PROGRAM`，也能识别应答的终端。
+
+直接打开图片仍会在输出后退出，`--debug-image` 也是一次性命令。探测响应和键盘共用终端输入流，探测期间提前键入的下一条命令可能有部分字符被 kat 读走。需要保留 shell 预输入时，可用 `KAT_IMAGE_PROTOCOL=iterm2|kitty|sixel|none` 显式选择协议并跳过探测，也可用 `KAT_DISABLE_TERMINAL_QUERIES=1` 让自动选择只参考环境提示。
+
 当前图片识别覆盖 PNG、JPEG、GIF、WebP、TIFF、BMP、ICO、QOI、PNM、Farbfeld、HDR、DDS、SVG 和 AVIF。
 图片默认会按当前终端宽度和约 80% 终端高度做等比缩放；可用 `--image-width`、`--image-height` 或 `--image-fit=original` 覆盖。
 透明图片默认保留透明通道；如果终端协议对透明支持不理想，可用 `--image-background=black|white|checker` 先合成背景。

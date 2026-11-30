@@ -784,9 +784,43 @@ fn browser_images_fall_back_to_information_and_return_from_fullscreen() -> TestR
     Ok(())
 }
 
+#[test]
+fn direct_image_detects_kitty_without_terminal_environment_hints() -> TestResult {
+    let fixture = BrowserFixture::new("image-probe");
+    fixture.write(
+        "pixel.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>"#,
+    );
+    let mut session = KatPtySession::spawn_in(
+        &["pixel.svg"],
+        80,
+        12,
+        &[
+            ("TERM", "xterm-256color"),
+            ("TERM_PROGRAM", ""),
+            ("KAT_IMAGE_PROTOCOL", "auto"),
+            ("KAT_DISABLE_TERMINAL_QUERIES", "0"),
+        ],
+        Some(&fixture.0),
+    )?;
+    let frame = session.wait_for_screen(80, 12, |frame| {
+        contains_bytes(&frame.raw_output, b"\x1b[c")
+            || frame
+                .screen_text()
+                .contains("terminal image protocol unsupported")
+    })?;
+    assert!(contains_bytes(&frame.raw_output, b"\x1b[c"));
+    session.write_input(b"\x1b_Gi=314159;OK\x1b\\\x1b[?62;1c")?;
+    session.wait_for_screen(80, 12, |frame| {
+        contains_bytes(&frame.raw_output, b"\x1b_Ga=T,")
+    })?;
+    session.wait_success()?;
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
-fn direct_image_leaves_typeahead_for_the_shell() -> TestResult {
+fn direct_image_with_forced_protocol_preserves_shell_typeahead() -> TestResult {
     let fixture = BrowserFixture::new("image-typeahead");
     fixture.write(
         "pixel.svg",
@@ -811,7 +845,7 @@ fn direct_image_leaves_typeahead_for_the_shell() -> TestResult {
         12,
         &[
             ("TERM_PROGRAM", "rex"),
-            ("KAT_IMAGE_PROTOCOL", "auto"),
+            ("KAT_IMAGE_PROTOCOL", "kitty"),
             ("KAT_DISABLE_TERMINAL_QUERIES", "0"),
         ],
         Some(&fixture.0),
@@ -822,12 +856,7 @@ fn direct_image_leaves_typeahead_for_the_shell() -> TestResult {
         contains_bytes(&frame.raw_output, b"\x1b[c")
             || frame.screen_text().contains("back in shell")
     })?;
-    if contains_bytes(&frame.raw_output, b"\x1b[c") {
-        session.write_input(b"\x1b_Gi=314159;OK\x1b\\\x1b[?62;1c")?;
-    }
-    session.wait_for_screen(80, 12, |frame| {
-        frame.screen_text().contains("back in shell")
-    })?;
+    assert!(!contains_bytes(&frame.raw_output, b"\x1b[c"));
     session.write_input(b"\n")?;
     let frame = session.wait_for_screen(80, 12, |frame| {
         frame.screen_text().contains("shell received <")
