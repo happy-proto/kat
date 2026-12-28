@@ -17,7 +17,7 @@ const ENTER_ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049h";
 const LEAVE_ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049l";
 const CLEAR_SCREEN: &[u8] = b"\x1b[H\x1b[2J";
 const RESET_STYLE: &[u8] = b"\x1b[0m";
-const MESSAGE_DURATION: Duration = Duration::from_secs(3);
+pub(crate) const MESSAGE_DURATION: Duration = Duration::from_secs(3);
 
 pub(crate) fn run(options: &crate::CliOptions, document: &mut crate::ViewerDocument) -> Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
@@ -53,8 +53,9 @@ pub(crate) fn run(options: &crate::CliOptions, document: &mut crate::ViewerDocum
     loop {
         if let Some(session) = resume.as_mut()
             && let Some((path, line)) = document.resume_target(view.position())
+            && let Some(message) = session.update(path, Some(line))
         {
-            session.update(path, Some(line));
+            view.show_resume_warning(message, size)?;
         }
         if terminal.resized() {
             let new_size = terminal_size();
@@ -214,6 +215,14 @@ impl PagerView {
             &mut self.mode,
             size,
         )
+    }
+
+    pub(crate) fn show_resume_warning(&mut self, message: &str, size: PagerSize) -> Result<()> {
+        if self.state.message.is_none() && matches!(self.mode, PagerMode::Normal) {
+            self.state.show_message(message.to_owned());
+            self.render(size)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn expire_message(&mut self) -> bool {

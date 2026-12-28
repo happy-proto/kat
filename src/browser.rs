@@ -41,14 +41,30 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
     let mut full_image = false;
     browser.render(size, options, false)?;
 
+    let mut warning_until = None;
     let mut resume = crate::resume::Session::new(options);
     'browse: loop {
         if let Some(session) = resume.as_mut() {
-            if let (Some(active), Some(entry)) = (&reader, browser.current()) {
-                session.update(&entry.path, Some(active.view.position().line));
-            } else {
-                session.update(&browser.directory, None);
+            if let (Some(active), Some(entry)) = (&mut reader, browser.current()) {
+                if let Some(message) =
+                    session.update(&entry.path, Some(active.view.position().line))
+                {
+                    active.view.show_resume_warning(message, size)?;
+                }
+            } else if let Some(message) = session.update(&browser.directory, None)
+                && !browser.filter.editing
+                && !full_image
+                && browser.message.is_none()
+            {
+                browser.message = Some(message.to_owned());
+                warning_until = Some(std::time::Instant::now() + pager::MESSAGE_DURATION);
+                browser.render(size, options, false)?;
             }
+        }
+        if warning_until.is_some_and(|until| std::time::Instant::now() >= until) {
+            warning_until = None;
+            browser.message = None;
+            browser.render(size, options, false)?;
         }
         if terminal.resized() {
             let new_size = pager::terminal_size();
@@ -116,6 +132,7 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
                 let Some(action) = Action::parse(&key) else {
                     continue;
                 };
+                warning_until = None;
                 browser.message = None;
                 match action {
                     Action::Quit

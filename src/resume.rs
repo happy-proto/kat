@@ -1,4 +1,6 @@
 //! OSC 7577. Only the terminal keeps the resume command.
+mod rex;
+
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::{
@@ -46,6 +48,7 @@ pub(crate) struct Session {
     token: String,
     executable: String,
     pending: Pending,
+    checks: rex::Checks,
     #[cfg(unix)]
     continued: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[cfg(unix)]
@@ -72,6 +75,7 @@ impl Session {
             token,
             executable,
             pending: Pending::default(),
+            checks: rex::Checks::default(),
             #[cfg(unix)]
             registration: signal_hook::flag::register(
                 signal_hook::consts::SIGCONT,
@@ -83,7 +87,7 @@ impl Session {
         })
     }
 
-    pub fn update(&mut self, path: &Path, line: Option<usize>) {
+    pub fn update(&mut self, path: &Path, line: Option<usize>) -> Option<&'static str> {
         #[cfg(unix)]
         if self
             .continued
@@ -91,26 +95,34 @@ impl Session {
         {
             self.pending = Pending::default();
         }
-        if self.pending.due(path, line, Instant::now()) {
-            self.send(
+        let file = line.is_some();
+        if self.pending.due(path, line, Instant::now())
+            && self.send(
                 path.to_str()
                     .map(|path| command(&self.executable, path, line)),
-            );
+            )
+        {
+            self.checks.for_view(file).start(path, file);
         }
+        self.checks.for_view(file).poll(path)
     }
 
-    fn send(&self, argv: Option<String>) {
+    fn send(&self, argv: Option<String>) -> bool {
         let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
-            return;
+            return false;
         };
         let prefix = format!("pid={}:time={}", std::process::id(), now.as_secs());
         // Clear stale commands when the next report exceeds the portable limit.
         let report = argv
             .map(|args| encode(&format!("{prefix}:argv={args}"), &self.token))
-            .filter(|r| r.len() <= 2048)
-            .unwrap_or_else(|| encode(&format!("{prefix}:clear=1"), &self.token));
+            .filter(|r| r.len() <= 2048);
+        let registering = report.is_some();
+        let report = report.unwrap_or_else(|| encode(&format!("{prefix}:clear=1"), &self.token));
         let mut out = io::stdout().lock();
-        let _ = out.write_all(report.as_bytes()).and_then(|_| out.flush());
+        out.write_all(report.as_bytes())
+            .and_then(|_| out.flush())
+            .is_ok()
+            && registering
     }
 }
 
@@ -124,7 +136,7 @@ impl Drop for Session {
 // Only explicit user exits clear a record. HUP and terminal errors must preserve it.
 pub(crate) fn finish(session: Option<Session>) {
     if let Some(session) = session {
-        session.send(None)
+        session.send(None);
     }
 }
 
