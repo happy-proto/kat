@@ -1,6 +1,5 @@
 //! OSC 7577. Only the terminal keeps the resume command.
 mod rex;
-use anyhow::Context;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -197,15 +196,10 @@ fn arguments_preserve_spaces_and_unicode() {
     assert_eq!(decoded, ["/opt/kat", "--line", "42", "/a b/文.rs"]);
 }
 
-pub(crate) fn rex_config(path: &Path) -> anyhow::Result<String> {
-    let exe = path.to_str().context("kat path must be UTF-8")?;
-    anyhow::ensure!(
-        !exe.chars().any(char::is_control),
-        "invalid control character in kat path"
-    );
-    let mut lua = format!(
-        "-- Allow kat to resume files and directories on all local paths.\ndo\n  local kat = {}\n",
-        serde_json::to_string(exe)?
+/// 按程序名生成规则，允许不同安装目录的 kat 复用。
+pub(crate) fn rex_config() -> String {
+    let mut lua = String::from(
+        "-- Allow kat to resume files and directories on all local paths.\ndo\n  local kat = \"kat\"\n",
     );
     let roots = if cfg!(windows) {
         ('A'..='Z').map(|drive| format!("{drive}:/")).collect()
@@ -224,13 +218,13 @@ pub(crate) fn rex_config(path: &Path) -> anyhow::Result<String> {
 "#));
     }
     lua.push_str("end\n");
-    Ok(lua)
+    lua
 }
 
+/// 验证生成的规则按程序名匹配，并保留行号约束。
 #[test]
-fn rex_rules_quote_paths_and_reject_controls() {
-    let lua = rex_config(Path::new("/a b/kat\"x")).unwrap();
-    assert!(lua.contains(r#""/a b/kat\"x""#));
+fn rex_rules_match_by_program_name() {
+    let lua = rex_config();
+    assert!(lua.contains(r#"local kat = "kat""#));
     assert!(lua.contains(r#""--line", rex.match.id"#));
-    assert!(rex_config(Path::new("/a\nb")).is_err());
 }
