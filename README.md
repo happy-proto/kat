@@ -30,6 +30,7 @@ cargo binstall --git https://github.com/happy-proto/kat kat
 kat
 kat path/to/directory
 kat path/to/file
+kat --line 42 path/to/file
 kat path/to/image.png
 kat --stdin
 ```
@@ -39,6 +40,8 @@ kat --stdin
 目录浏览使用 Dracula 配色，默认显示 Nerd Font 文件图标；终端需支持对应字体，也可用 `--icons=never` 关闭图标。详见[目录浏览](docs/usage.md#目录浏览)。
 
 全文查看与目录浏览使用同一套界面样式，路径与操作信息统一放在底部状态栏，home 路径前缀缩写为 `~`。`Enter` 或 `l/→` 查看选中项，全文查看中 `h/←` 返回目录。安装 [shell 集成](docs/usage.md#在退出后切换-shell-目录)后，按 `o` 退出 kat 并让 shell 进入选中目录，`O` 则进入当前正在浏览的目录。
+
+支持 [OSC 7577 的终端可恢复阅读位置](docs/usage.md#终端重启后恢复阅读)。kat 不写本地会话文件。使用 `--no-resume` 可关闭本次上报。
 
 ## 继续了解
 
