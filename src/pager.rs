@@ -19,12 +19,9 @@ const CLEAR_SCREEN: &[u8] = b"\x1b[H\x1b[2J";
 const RESET_STYLE: &[u8] = b"\x1b[0m";
 const MESSAGE_DURATION: Duration = Duration::from_secs(3);
 
-pub(crate) fn run(
-    chrome: ViewerChrome,
-    mut render_source: impl FnMut(usize, bool) -> Result<(PagerSource, bool)>,
-) -> Result<()> {
+pub(crate) fn run(options: &crate::CliOptions, document: &mut crate::ViewerDocument) -> Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        let (source, _) = render_source(terminal_size().cols, false)?;
+        let source = document.render(terminal_size().cols);
         return write_direct(
             &source
                 .rows
@@ -37,15 +34,32 @@ pub(crate) fn run(
 
     let terminal = TerminalSession::enter()?;
     let mut size = terminal_size();
-    let mut view = PagerView::new(render_source(size.cols, false)?.0, size, chrome);
+    let mut view = PagerView::new(
+        document.render(size.cols),
+        size,
+        document.chrome(ViewerExit::Quit),
+    );
+    if let Some(line) = options.line {
+        view.seek(Position {
+            segment: 0,
+            line: line.get(),
+        });
+    }
     let mut input_parser = InputParser::default();
     view.render(size)?;
+    let mut resume = crate::resume::Session::new(options)
+        .filter(|_| !options.paths.is_empty() && options.paths.iter().all(|p| p.is_file()));
 
     loop {
+        if let Some(session) = resume.as_mut()
+            && let Some((path, line)) = document.resume_target(view.position())
+        {
+            session.update(path, Some(line));
+        }
         if terminal.resized() {
             let new_size = terminal_size();
             if new_size.cols != size.cols {
-                view.replace_source(render_source(new_size.cols, false)?.0, new_size);
+                view.replace_source(document.render(new_size.cols), new_size);
             }
             size = new_size;
             view.render(size)?;
@@ -62,10 +76,16 @@ pub(crate) fn run(
         for event in events {
             let outcome = view.handle(event, size);
             match outcome {
-                PagerInputOutcome::Quit => return Ok(()),
-                PagerInputOutcome::Reload => {
-                    view.finish_reload(render_source(size.cols, true), size)
+                PagerInputOutcome::Quit => {
+                    crate::resume::finish(resume);
+                    return Ok(());
                 }
+                PagerInputOutcome::Reload => view.finish_reload(
+                    document
+                        .reload(options)
+                        .map(|changed| (document.render(size.cols), changed)),
+                    size,
+                ),
                 PagerInputOutcome::Continue => {}
             }
         }
@@ -104,7 +124,46 @@ pub(crate) struct PagerView {
     chrome: ViewerChrome,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Position {
+    pub segment: usize,
+    pub line: usize,
+}
+
 impl PagerView {
+    pub(crate) fn position(&self) -> Position {
+        let anchor = self.state.anchor;
+        let start = self
+            .document
+            .anchors
+            .partition_point(|a| a.source_id < anchor.source_id);
+        let index = self
+            .viewport
+            .rows
+            .get(self.state.top_row)
+            .map_or(0, |r| r.line_index);
+        Position {
+            segment: anchor.source_id,
+            line: index.saturating_sub(start) + 1,
+        }
+    }
+
+    pub(crate) fn seek(&mut self, position: Position) {
+        let anchors = &self.document.anchors;
+        let start = anchors.partition_point(|a| a.source_id < position.segment);
+        let end = anchors.partition_point(|a| a.source_id <= position.segment);
+        if start == end {
+            return;
+        }
+        let line = position.line.saturating_sub(1).min(end - start - 1);
+        self.state.anchor = RowAnchor {
+            source_id: position.segment,
+            source_line_start: anchors[start + line].source_line_start,
+            display_column: 0,
+        };
+        self.state.restore_anchor(&self.viewport);
+    }
+
     pub(crate) fn new(source: PagerSource, size: PagerSize, chrome: ViewerChrome) -> Self {
         let document = PagerDocument::from_source(source);
         let viewport = PagerViewport::build(&document, size.cols);
@@ -999,6 +1058,32 @@ impl RawTerminalMode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_line_seek_ignores_wrapping_and_clamps() {
+        let mut builder = PagerSourceBuilder::default();
+        builder.append_plain(0, "标题长长长长长长长长长\nsecond\nthird", 5);
+        let mut view = PagerView::new(
+            builder.finish(),
+            PagerSize { cols: 5, rows: 3 },
+            ViewerChrome {
+                title: String::new(),
+                theme: UiTheme::new(kat::ColorMode::NoColor),
+                exit: ViewerExit::Quit,
+            },
+        );
+        view.seek(Position {
+            segment: 0,
+            line: 2,
+        });
+        assert!(view.state.top_row > 1);
+        assert_eq!(view.position().line, 2);
+        view.seek(Position {
+            segment: 0,
+            line: usize::MAX,
+        });
+        assert_eq!(view.position().line, 3);
+    }
 
     #[test]
     fn colored_full_width_rows_have_one_navigation_slot_each() {

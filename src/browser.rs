@@ -41,7 +41,15 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
     let mut full_image = false;
     browser.render(size, options, false)?;
 
-    loop {
+    let mut resume = crate::resume::Session::new(options);
+    'browse: loop {
+        if let Some(session) = resume.as_mut() {
+            if let (Some(active), Some(entry)) = (&reader, browser.current()) {
+                session.update(&entry.path, Some(active.view.position().line));
+            } else {
+                session.update(&browser.directory, None);
+            }
+        }
         if terminal.resized() {
             let new_size = pager::terminal_size();
             if let Some(reader) = reader.as_mut() {
@@ -71,7 +79,7 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
         }
         for event in events {
             if is_interrupt(&event) {
-                return Ok(());
+                break 'browse;
             }
             if let Some(active) = reader.as_mut() {
                 match active.view.handle(event, size) {
@@ -116,7 +124,7 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
                         browser.filter.query.clear();
                         browser.refilter(true);
                     }
-                    Action::Quit => return Ok(()),
+                    Action::Quit => break 'browse,
                     Action::Down => browser.select(browser.selected.saturating_add(1)),
                     Action::Up => browser.select(browser.selected.saturating_sub(1)),
                     Action::First => browser.select(0),
@@ -135,7 +143,7 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
                     Action::OpenCurrentDirectory => {
                         let path = browser.directory.clone();
                         if browser.open_shell_directory(&path, options) {
-                            return Ok(());
+                            break 'browse;
                         }
                     }
                     Action::Filter => browser.filter.editing = true,
@@ -145,7 +153,7 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
                                 let path = entry.path.clone();
                                 if matches!(action, Action::OpenDirectory) {
                                     if browser.open_shell_directory(&path, options) {
-                                        return Ok(());
+                                        break 'browse;
                                     }
                                 } else {
                                     browser.change_directory(&path, None);
@@ -186,6 +194,8 @@ pub(crate) fn run(path: &Path, options: &CliOptions) -> Result<()> {
             }
         }
     }
+    crate::resume::finish(resume);
+    Ok(())
 }
 
 struct Reader {

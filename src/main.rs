@@ -19,6 +19,7 @@ use terminal_size::{Height, Width, terminal_size};
 
 mod browser;
 mod pager;
+mod resume;
 mod shell_integration;
 mod terminal_image;
 mod terminal_image_probe;
@@ -271,6 +272,8 @@ enum IconMode {
 
 #[derive(Debug, Eq, PartialEq)]
 struct CliOptions {
+    no_resume: bool,
+    line: Option<std::num::NonZeroUsize>,
     mode: OutputMode,
     debug_timing: bool,
     image_width: Option<usize>,
@@ -352,6 +355,20 @@ struct ViewerDocument {
 }
 
 impl ViewerDocument {
+    fn resume_target(&self, position: pager::Position) -> Option<(&Path, usize)> {
+        let (file, line) = match self.segments.get(position.segment)? {
+            // Each plain heading belongs to the following document.
+            ViewerSegment::Plain(_) => (self.segments.get(position.segment + 1)?, 1),
+            file => (file, position.line),
+        };
+        match file {
+            ViewerSegment::Prepared {
+                path: Some(path), ..
+            } => Some((path, line)),
+            _ => None,
+        }
+    }
+
     fn chrome(&self, exit: pager::ViewerExit) -> pager::ViewerChrome {
         let paths = self
             .segments
@@ -553,6 +570,10 @@ impl CompletionShell {
     disable_version_flag = true
 )]
 struct CliArgs {
+    #[arg(long, help = "Disable OSC 7577 program resume reports")]
+    no_resume: bool,
+    #[arg(long, value_name="N", conflicts_with_all=["mode","stdin"], help="Start the viewer at source line N (1-based)")]
+    line: Option<std::num::NonZeroUsize>,
     #[arg(long = "debug-ast", group = "mode")]
     debug_ast: bool,
     #[arg(long = "debug-analysis", group = "mode")]
@@ -673,6 +694,8 @@ fn completion_command_for(args: &[OsString]) -> clap::Command {
             "help",
             "version",
             "stdin",
+            "no_resume",
+            "line",
             "language",
             "image_width",
             "image_height",
@@ -838,6 +861,9 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOptions
         &mut cli_command()
             .try_get_matches_from_mut(std::iter::once(OsString::from("kat")).chain(args))?,
     )?;
+    if cli.line.is_some() && (cli.paths.len() != 1 || cli.paths[0].is_dir()) {
+        bail!("--line requires a single file");
+    }
     if cli.install_completion.is_some() || cli.install_shell_integration.is_some() {
         let option_name = if cli.install_completion.is_some() {
             "--install-completion"
@@ -896,6 +922,8 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOptions
     }
 
     Ok(CliOptions {
+        no_resume: cli.no_resume,
+        line: cli.line,
         mode,
         debug_timing: cli.debug_timing,
         image_width: cli.image_width,
@@ -1373,13 +1401,7 @@ fn write_output(built_output: &mut BuiltOutput, options: &CliOptions) -> Result<
         && io::stdout().is_terminal()
         && let Some(viewer_document) = built_output.viewer_document.as_mut()
     {
-        pager::run(
-            viewer_document.chrome(pager::ViewerExit::Quit),
-            |terminal_width, reload| {
-                let changed = reload && viewer_document.reload(options)?;
-                Ok((viewer_document.render(terminal_width), changed))
-            },
-        )
+        pager::run(options, viewer_document)
     } else {
         write_output_direct(&built_output.output)
     }
@@ -1615,6 +1637,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::DebugSemantics,
                 debug_timing: false,
                 image_width: None,
@@ -1645,6 +1669,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::DebugSemantics,
                 debug_timing: false,
                 image_width: None,
@@ -1674,6 +1700,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::DebugAnalysis,
                 debug_timing: false,
                 image_width: None,
@@ -1705,6 +1733,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::DebugVisual,
                 debug_timing: false,
                 image_width: None,
@@ -1732,6 +1762,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::DebugLayout,
                 debug_timing: false,
                 image_width: None,
@@ -1761,6 +1793,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::DebugRenderOps,
                 debug_timing: false,
                 image_width: None,
@@ -1790,6 +1824,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::DebugTerminal,
                 debug_timing: false,
                 image_width: None,
@@ -1846,6 +1882,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::Render,
                 debug_timing: false,
                 image_width: Some(80),
@@ -1872,6 +1910,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::Version,
                 debug_timing: false,
                 image_width: None,
@@ -1901,6 +1941,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::Render,
                 debug_timing: false,
                 image_width: None,
@@ -1961,6 +2003,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::Render,
                 debug_timing: true,
                 image_width: None,
@@ -1998,6 +2042,8 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                no_resume: false,
+                line: None,
                 mode: OutputMode::Render,
                 debug_timing: false,
                 image_width: None,
