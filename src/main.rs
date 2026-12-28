@@ -574,8 +574,9 @@ impl CompletionShell {
     disable_version_flag = true
 )]
 struct CliArgs {
-    #[command(subcommand)]
-    command: Option<Command>,
+    /// Print Rex resume rules for this executable and all local paths
+    #[arg(long, group = "mode", conflicts_with_all = ["paths", "stdin", "no_resume", "debug_timing", "language", "hyperlinks", "icons", "image_width", "image_height", "image_fit", "image_background"])]
+    rex_config: bool,
     #[arg(long, help = "Disable OSC 7577 program resume reports")]
     no_resume: bool,
     #[arg(long, value_name="N", conflicts_with_all=["mode","stdin"], help="Start the viewer at source line N (1-based)")]
@@ -653,15 +654,6 @@ struct CliArgs {
     paths: Vec<PathBuf>,
 }
 
-#[derive(Debug, clap::Subcommand)]
-enum Command {
-    /// Print Rex resume rules for this executable and all local paths
-    RexConfig {
-        #[arg(long,short='h',action=ArgAction::Help)]
-        help: Option<bool>,
-    },
-}
-
 fn cli_command() -> clap::Command {
     CliArgs::command()
 }
@@ -709,6 +701,7 @@ fn completion_command_for(args: &[OsString]) -> clap::Command {
             "help",
             "version",
             "stdin",
+            "rex_config",
             "no_resume",
             "line",
             "language",
@@ -876,15 +869,6 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOptions
         &mut cli_command()
             .try_get_matches_from_mut(std::iter::once(OsString::from("kat")).chain(args))?,
     )?;
-    if cli.command.is_some()
-        && (!cli.paths.is_empty()
-            || cli.stdin
-            || cli.install_completion.is_some()
-            || cli.install_shell_integration.is_some()
-            || cli.line.is_some())
-    {
-        bail!("rex-config does not accept input paths or other actions");
-    }
     if cli.line.is_some() && (cli.paths.len() != 1 || cli.paths[0].is_dir()) {
         bail!("--line requires a single file");
     }
@@ -946,7 +930,7 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOptions
     }
 
     Ok(CliOptions {
-        rex_config: matches!(cli.command, Some(Command::RexConfig { .. })),
+        rex_config: cli.rex_config,
         no_resume: cli.no_resume,
         line: cli.line,
         mode,
@@ -1524,6 +1508,19 @@ mod tests {
                 super::ViewerSegment::Prepared { document, .. } => document.render(Some(80)).output,
             })
             .collect()
+    }
+
+    #[test]
+    fn rex_config_is_only_an_option_with_dashes() {
+        let file = parse_cli_args([OsString::from("rex-config")]).unwrap();
+        assert_eq!(file.paths, [PathBuf::from("rex-config")]);
+        assert!(!file.rex_config);
+        assert!(
+            parse_cli_args([OsString::from("--rex-config")])
+                .unwrap()
+                .rex_config
+        );
+        assert!(parse_cli_args(["--rex-config", "file"].map(OsString::from)).is_err());
     }
 
     #[test]
