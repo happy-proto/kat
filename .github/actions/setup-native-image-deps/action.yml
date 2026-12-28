@@ -28,7 +28,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        brew install meson nasm ninja pkg-config
+        brew install meson nasm ninja pkg-config xz
 
     - name: Install static dav1d on Windows
       if: runner.os == 'Windows'

@@ -37,7 +37,7 @@ jobs:
             binary_ext: ""
             use_link_wrapper: true
             use_sccache: true
-          - runner: macos-latest
+          - runner: runnerdock-codex-macos-arm64
             target: aarch64-apple-darwin
             linker: cc
             archive_ext: tar.xz
@@ -58,6 +58,18 @@ jobs:
             use_sccache: false
 
     steps:
+      - name: 验证 RunnerDock 的 macOS 原生构建环境
+        if: matrix.target == 'aarch64-apple-darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/rustup/bin" >> "$GITHUB_PATH"
+          sdk=$(xcrun --sdk macosx --show-sdk-path)
+          echo "SDKROOT=$sdk" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
