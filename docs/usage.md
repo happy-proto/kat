@@ -85,7 +85,7 @@ kat 会自动选择 iTerm2 inline image、Kitty Graphics 或 Sixel。在 macOS �
 
 ### Rex 信任规则
 
-底栏提示 `Rex: run kat --rex-config` 时，运行 `kat --rex-config` 可打印适用于当前 kat 可执行文件的 Lua 规则。命令只写标准输出，不需要安装 Rex，也不会修改任何配置。输出允许恢复**所有本地路径**，包括根目录。只想允许特定目录时，请使用下方的手动示例。
+底栏提示 `Rex: run kat --rex-config` 时，运行 `kat --rex-config` 可打印按程序名 `kat` 匹配的 Lua 规则。命令只写标准输出，不需要安装 Rex，也不会修改任何配置。输出允许恢复**所有本地路径**，包括根目录。只想允许特定目录时，请使用下方的手动示例。
 
 输出是独立的 Lua 代码。可以直接复制到 Rex 的 `init.lua`，也可以在入口文件所在目录中单独保存。运行 `rex keymap --json` 查看 `config.path` 可确认服务实际使用的入口。
 
@@ -94,7 +94,7 @@ kat --rex-config > kat.lua
 rex config check kat.lua
 ```
 
-重定向会覆盖同名文件。Rex 不会自动加载这个文件。需要启用时，在同目录的入口里添加 `require("kat")`，不要同时粘贴同一份规则。检查入口配置后运行 `rex config reload`，再打开 kat。移动二进制后需要更新配置中的路径。
+重定向会覆盖同名文件。Rex 不会自动加载这个文件。需要启用时，在同目录的入口里添加 `require("kat")`，不要同时粘贴同一份规则。检查入口配置后运行 `rex config reload`，再打开 kat。kat 仍上报可执行文件的绝对路径。Rex 校验上报路径与运行中的程序是否相符。同名的其他安装也可匹配，改名的软链接可能无法匹配。要限定安装位置，请使用下方的绝对路径规则。
 
 kat 在 Rex 提供 `REX_BLOCK` 和绝对路径 `REX_BIN_DIR` 时，使用该目录的 Rex CLI 在后台查询。每个进程只检查首次上报的目录和首次上报的文件。后续切换路径可能改变信任结果，翻页不会重复查询。CLI 不可用、请求失败或记录不匹配时不提示，正常上报不受影响。没有提示也不能保证恢复成功。
 

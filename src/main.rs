@@ -123,7 +123,7 @@ fn env_completer(name: &std::path::Path) -> clap::error::Result<Box<dyn EnvCompl
 fn try_main() -> Result<()> {
     let options = parse_cli_args(env::args_os().skip(1))?;
     if options.rex_config {
-        return write_output_direct(&resume::rex_config(&env::current_exe()?)?);
+        return write_output_direct(&resume::rex_config());
     }
     if let Some(shell) = options.install_completion {
         print!("{}", install_completion(shell)?);
@@ -574,7 +574,7 @@ impl CompletionShell {
     disable_version_flag = true
 )]
 struct CliArgs {
-    /// Print Rex resume rules for this executable and all local paths
+    /// Print Rex resume rules for programs named kat and all local paths
     #[arg(long, group = "mode", conflicts_with_all = ["paths", "stdin", "no_resume", "debug_timing", "language", "hyperlinks", "icons", "image_width", "image_height", "image_fit", "image_background"])]
     rex_config: bool,
     #[arg(long, help = "Disable OSC 7577 program resume reports")]
