@@ -155,7 +155,7 @@ impl Record {
             return None;
         }
         Some(match self.untrusted_reason.as_deref()? {
-            "no_rule" => "Rex resume: no trust rule",
+            "no_rule" => "Rex: run kat rex-config",
             "dir_not_allowed" => "Rex resume: directory denied",
             "config_incomplete" => "Rex resume: check init.lua",
             "program_differs" | "program_not_found" | "program_in_dir" => {
@@ -189,7 +189,7 @@ mod tests {
                 .ours(Path::new("/src/file"), true)
                 .and_then(Record::warning)
         };
-        assert_eq!(warning(&record), Some("Rex resume: no trust rule"));
+        assert_eq!(warning(&record), Some("Rex: run kat rex-config"));
         record["trusted"] = json!(true);
         assert_eq!(warning(&record), None);
         record["trusted"] = json!(false);

@@ -122,6 +122,9 @@ fn env_completer(name: &std::path::Path) -> clap::error::Result<Box<dyn EnvCompl
 
 fn try_main() -> Result<()> {
     let options = parse_cli_args(env::args_os().skip(1))?;
+    if options.rex_config {
+        return write_output_direct(&resume::rex_config(&env::current_exe()?)?);
+    }
     if let Some(shell) = options.install_completion {
         print!("{}", install_completion(shell)?);
         return Ok(());
@@ -272,6 +275,7 @@ enum IconMode {
 
 #[derive(Debug, Eq, PartialEq)]
 struct CliOptions {
+    rex_config: bool,
     no_resume: bool,
     line: Option<std::num::NonZeroUsize>,
     mode: OutputMode,
@@ -570,6 +574,8 @@ impl CompletionShell {
     disable_version_flag = true
 )]
 struct CliArgs {
+    #[command(subcommand)]
+    command: Option<Command>,
     #[arg(long, help = "Disable OSC 7577 program resume reports")]
     no_resume: bool,
     #[arg(long, value_name="N", conflicts_with_all=["mode","stdin"], help="Start the viewer at source line N (1-based)")]
@@ -645,6 +651,15 @@ struct CliArgs {
         add = ArgValueCompleter::new(complete_input_paths)
     )]
     paths: Vec<PathBuf>,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum Command {
+    /// Print Rex resume rules for this executable and all local paths
+    RexConfig {
+        #[arg(long,short='h',action=ArgAction::Help)]
+        help: Option<bool>,
+    },
 }
 
 fn cli_command() -> clap::Command {
@@ -861,6 +876,15 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOptions
         &mut cli_command()
             .try_get_matches_from_mut(std::iter::once(OsString::from("kat")).chain(args))?,
     )?;
+    if cli.command.is_some()
+        && (!cli.paths.is_empty()
+            || cli.stdin
+            || cli.install_completion.is_some()
+            || cli.install_shell_integration.is_some()
+            || cli.line.is_some())
+    {
+        bail!("rex-config does not accept input paths or other actions");
+    }
     if cli.line.is_some() && (cli.paths.len() != 1 || cli.paths[0].is_dir()) {
         bail!("--line requires a single file");
     }
@@ -922,6 +946,7 @@ fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOptions
     }
 
     Ok(CliOptions {
+        rex_config: matches!(cli.command, Some(Command::RexConfig { .. })),
         no_resume: cli.no_resume,
         line: cli.line,
         mode,
@@ -1637,6 +1662,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::DebugSemantics,
@@ -1669,6 +1695,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::DebugSemantics,
@@ -1700,6 +1727,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::DebugAnalysis,
@@ -1733,6 +1761,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::DebugVisual,
@@ -1762,6 +1791,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::DebugLayout,
@@ -1793,6 +1823,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::DebugRenderOps,
@@ -1824,6 +1855,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::DebugTerminal,
@@ -1882,6 +1914,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::Render,
@@ -1910,6 +1943,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::Version,
@@ -1941,6 +1975,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::Render,
@@ -2003,6 +2038,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::Render,
@@ -2042,6 +2078,7 @@ mod tests {
         assert_eq!(
             options,
             CliOptions {
+                rex_config: false,
                 no_resume: false,
                 line: None,
                 mode: OutputMode::Render,

@@ -1,5 +1,6 @@
 //! OSC 7577. Only the terminal keeps the resume command.
 mod rex;
+use anyhow::Context;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -194,4 +195,42 @@ fn arguments_preserve_spaces_and_unicode() {
         .map(|s| String::from_utf8(STANDARD.decode(s).unwrap()).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(decoded, ["/opt/kat", "--line", "42", "/a b/文.rs"]);
+}
+
+pub(crate) fn rex_config(path: &Path) -> anyhow::Result<String> {
+    let exe = path.to_str().context("kat path must be UTF-8")?;
+    anyhow::ensure!(
+        !exe.chars().any(char::is_control),
+        "invalid control character in kat path"
+    );
+    let mut lua = format!(
+        "-- Allow kat to resume files and directories on all local paths.\ndo\n  local kat = {}\n",
+        serde_json::to_string(exe)?
+    );
+    let roots = if cfg!(windows) {
+        ('A'..='Z').map(|drive| format!("{drive}:/")).collect()
+    } else {
+        vec!["/".to_owned()]
+    };
+    for root in roots {
+        let suffix = if cfg!(windows) {
+            format!("_{}", &root[..1])
+        } else {
+            String::new()
+        };
+        lua.push_str(&format!(r#"  rex.set("resume.trust.kat_file{suffix}", {{ command = {{ kat, "--line", rex.match.id, rex.match.under("{root}") }} }})
+  rex.set("resume.trust.kat_dir{suffix}", {{ command = {{ kat, rex.match.under("{root}") }} }})
+  rex.set("resume.trust.kat_root{suffix}", {{ command = {{ kat, "{root}" }} }})
+"#));
+    }
+    lua.push_str("end\n");
+    Ok(lua)
+}
+
+#[test]
+fn rex_rules_quote_paths_and_reject_controls() {
+    let lua = rex_config(Path::new("/a b/kat\"x")).unwrap();
+    assert!(lua.contains(r#""/a b/kat\"x""#));
+    assert!(lua.contains(r#""--line", rex.match.id"#));
+    assert!(rex_config(Path::new("/a\nb")).is_err());
 }
