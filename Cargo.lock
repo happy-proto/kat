@@ -1116,6 +1116,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "sha2",
  "shadow-rs",
  "signal-hook 0.4.5",
  "terminal_size",

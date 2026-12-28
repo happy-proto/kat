@@ -72,6 +72,47 @@ kat 会自动选择 iTerm2 inline image、Kitty Graphics 或 Sixel。在 macOS �
 透明图片默认保留透明通道；如果终端协议对透明支持不理想，可用 `--image-background=black|white|checker` 先合成背景。
 如果 stdout 不是 TTY，或者当前终端没有可用图片协议，`kat` 会输出图片尺寸、格式和原因说明；可用 `--debug-image` 查看图片检测、EXIF orientation、目标尺寸和协议选择的 JSON。
 
+## 终端重启后恢复阅读
+
+`kat --line 42 src/main.rs` 从第 42 行开始阅读。行号从 1 开始，按源码行计算，长行自动换行不增加行号。超出文件长度时定位到最后一行。该选项只接受一个文件，重定向输出仍包含全文。
+
+当终端提供有效的 `OSC7577_TOKEN` 时，kat 通过 [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume) 报告恢复命令。终端可以保存命令中的绝对路径和行号。kat 不写本地会话文件。查看敏感路径时可用 `kat --no-resume 文件` 禁用上报。
+
+- 进入目录时报告 `kat 目录`，选中项和筛选词不随重启恢复。
+- 进入全文时报告 `kat --line N 文件`。顶部源码行稳定 3 秒后才更新，期间重启可能回到上一次上报的位置。重启后从该行开头读起，使用默认显示选项。
+- 多文件阅读只恢复顶部所在的文件。从目录进入全文后重启也会独立打开该文件，返回目录后则重新报告目录。
+- 主动退出 kat 会清除记录。stdin、非交互输出、调试模式和直接输出图片均不上报。
+
+### Rex 信任规则
+
+底栏提示 `Rex: run kat --rex-config` 时，运行 `kat --rex-config` 可打印按程序名 `kat` 匹配的 Lua 规则。命令只写标准输出，不需要安装 Rex，也不会修改任何配置。输出允许恢复**所有本地路径**，包括根目录。只想允许特定目录时，请使用下方的手动示例。
+
+输出是独立的 Lua 代码。可以直接复制到 Rex 的 `init.lua`，也可以在入口文件所在目录中单独保存。运行 `rex keymap --json` 查看 `config.path` 可确认服务实际使用的入口。
+
+```bash
+kat --rex-config > kat.lua
+rex config check kat.lua
+```
+
+重定向会覆盖同名文件。Rex 不会自动加载这个文件。需要启用时，在同目录的入口里添加 `require("kat")`，不要同时粘贴同一份规则。检查入口配置后运行 `rex config reload`，再打开 kat。kat 仍上报可执行文件的绝对路径。Rex 校验上报路径与运行中的程序是否相符。同名的其他安装也可匹配，改名的软链接可能无法匹配。要限定安装位置，请使用下方的绝对路径规则。
+
+kat 在 Rex 提供 `REX_BLOCK` 和绝对路径 `REX_BIN_DIR` 时，使用该目录的 Rex CLI 在后台查询。每个进程只检查首次上报的目录和首次上报的文件。后续切换路径可能改变信任结果，翻页不会重复查询。CLI 不可用、请求失败或记录不匹配时不提示，正常上报不受影响。没有提示也不能保证恢复成功。
+
+Rex 需要显式允许恢复命令。可在 `~/.config/rex/init.lua` 中加入以下[信任规则](https://www.superlogical.com/rex/docs/customize/resume-rules#adding-a-rule)，将两个绝对路径改成自己的 kat 可执行文件和允许恢复的目录范围。
+
+```lua
+local kat = "/Users/me/.cargo/bin/kat"
+local project = rex.match.under("/Users/me/Code")
+rex.set("resume.trust.kat", {
+  command = { kat, "--line", rex.match.id, project },
+})
+rex.set("resume.trust.katdir", {
+  command = { kat, project },
+})
+```
+
+`under` 匹配指定目录下的路径，不包括目录本身。可用 `rex block call -b <block-id> program_resume_records` 查看记录的 `command`、`trusted` 和 `chosen`。只重启 Rex 客户端时，原进程仍由服务端持有。重启服务端才会用到恢复命令。
+
 ## 阅读与搜索
 
 TTY 下的普通渲染输出统一进入内建 alternate-screen viewer，从文件开头开始显示，并按终端宽度展开后的 display row 滚动；窗口大小变化时会按新宽度重新布局源码，同时尽量保持顶部源位置不变。viewer 支持 `j/k`、方向键、`Space`/`b` 与 PageUp/PageDown 整页滚动、`Ctrl+D`/`Ctrl+U` 半页滚动、Home/End、`/` 普通文本搜索、`n/N` 前后匹配和 `q` 退出。`kat` 不再启动外部 `PAGER`，也不再提供 `--paging` 开关。stdout 不是 TTY 时仍直接输出完整内容，适合 pipe/redirect。
